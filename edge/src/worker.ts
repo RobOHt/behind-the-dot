@@ -23,7 +23,9 @@ function answer(body: BodyInit | null, from: string) {
 }
 
 async function ask(env: Env, q: string): Promise<Response> {
-  const api = getContainer(env.API);
+  // One instance for each deployed version. Otherwise the last one would go on answering for a while after a deploy,
+  // and its answers would be kept as if they were new.
+  const api = getContainer(env.API, env.VERSION.id);
   await api.startAndWaitForPorts({ ports: 8080, cancellationOptions: { portReadyTimeoutMS: 60_000 } });
   return api.fetch(new Request(`http://api${q}`));
 }
