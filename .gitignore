@@ -1,0 +1,13 @@
+node_modules/
+/api/build/
+/api/.gradle/
+/api/bin/
+/web/dist/
+/web/storybook-static/
+/web/test-results/
+/web/playwright-report/
+/edge/.wrangler/
+.venv/
+__pycache__/
+.DS_Store
+*.log

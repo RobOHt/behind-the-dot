@@ -1,0 +1,281 @@
+openapi: 3.0.3
+info:
+  title: Behind the Dot
+  version: 1.0.0
+  description: Monitoring charts that know how many patients stand behind each value.
+servers:
+  - url: /
+tags:
+  - name: monitoring
+  - name: alerts
+paths:
+  /api/cohorts:
+    get:
+      tags: [monitoring]
+      operationId: listCohorts
+      summary: The monitored years
+      responses:
+        "200":
+          description: All of them, in the order they should be shown
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Cohort" }
+  /api/cohorts/{slug}/dashboard:
+    get:
+      tags: [monitoring]
+      operationId: getDashboard
+      summary: The four charts as they looked at a given moment
+      description: >-
+        Nothing that was not known at `asOf` is used. A later answer to the same question about an earlier moment is
+        therefore always the same.
+      parameters:
+        - $ref: "#/components/parameters/slug"
+        - $ref: "#/components/parameters/asOf"
+        - $ref: "#/components/parameters/weeksPerDot"
+        - $ref: "#/components/parameters/rule"
+        - $ref: "#/components/parameters/deviations"
+        - $ref: "#/components/parameters/falseAlarms"
+        - $ref: "#/components/parameters/recentWeeks"
+      responses:
+        "200":
+          description: The charts
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Dashboard" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/cohorts/{slug}/dots/{index}/stays:
+    get:
+      tags: [monitoring]
+      operationId: listStays
+      summary: The patients behind one dot
+      parameters:
+        - $ref: "#/components/parameters/slug"
+        - name: index
+          in: path
+          required: true
+          schema: { type: integer, minimum: 0, maximum: 51 }
+        - $ref: "#/components/parameters/asOf"
+        - $ref: "#/components/parameters/weeksPerDot"
+      responses:
+        "200":
+          description: Everybody admitted in the period of the dot, in order of admission
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Stay" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/stays/{id}/scores:
+    get:
+      tags: [monitoring]
+      operationId: getScores
+      summary: What the model said about one patient, hour by hour
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+        - $ref: "#/components/parameters/asOf"
+      responses:
+        "200":
+          description: One score for every hour in the ICU up to the given moment
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Scores" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/alert-preview:
+    get:
+      tags: [alerts]
+      operationId: previewAlerts
+      summary: What an alert rule would do in a year, before it is switched on
+      description: >-
+        Draws a new validation set and a new year of patients from the recorded stays several hundred times and applies
+        the rule to each.
+      parameters:
+        - $ref: "#/components/parameters/weeksPerDot"
+        - $ref: "#/components/parameters/rule"
+        - $ref: "#/components/parameters/deviations"
+        - $ref: "#/components/parameters/falseAlarms"
+        - $ref: "#/components/parameters/recentWeeks"
+        - name: patientsPerWeek
+          in: query
+          schema: { type: integer, enum: [40, 80, 160], default: 160 }
+      responses:
+        "200":
+          description: How often it would be wrong and how fast it would be right
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AlertPreview" }
+        "400": { $ref: "#/components/responses/Problem" }
+components:
+  parameters:
+    slug:
+      name: slug
+      in: path
+      required: true
+      schema: { type: string, pattern: "^[a-z-]{1,40}$" }
+    asOf:
+      name: asOf
+      in: query
+      description: Show what was known on this day at midnight UTC. Left out, everything is known.
+      schema: { type: string, format: date }
+    weeksPerDot:
+      name: weeksPerDot
+      in: query
+      schema: { type: integer, enum: [1, 2, 4], default: 1 }
+    rule:
+      name: rule
+      in: query
+      schema: { $ref: "#/components/schemas/RuleKind" }
+    deviations:
+      name: deviations
+      in: query
+      description: Width of the band, for the two rules that use one
+      schema: { type: number, format: double, enum: [1, 2, 3], default: 2 }
+    falseAlarms:
+      name: falseAlarms
+      in: query
+      description: False alarms a year you can live with, all four charts together. Only for `patient-count`.
+      schema: { type: number, format: double, minimum: 0.1, maximum: 20, default: 2 }
+    recentWeeks:
+      name: recentWeeks
+      in: query
+      description: Also judge the last eight weeks added together. Only for `patient-count`.
+      schema: { type: integer, enum: [0, 8], default: 0 }
+  responses:
+    Problem:
+      description: What was wrong with the request
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+  schemas:
+    RuleKind:
+      type: string
+      enum: [patient-count, period-band, whole-set-band]
+      default: patient-count
+    MetricName:
+      type: string
+      enum: [precision, recall, auc, alert_rate]
+    Cohort:
+      type: object
+      required: [slug, name, story, firstDay, lastDay]
+      properties:
+        slug: { type: string }
+        name: { type: string }
+        story: { type: string }
+        firstDay: { type: string, format: date }
+        lastDay: { type: string, format: date, description: The day after the last outcome came in }
+        changedOn: { type: string, format: date, description: First day of the change. Missing if nothing changed. }
+    Dashboard:
+      type: object
+      required: [asOf, threshold, waitDays, charts]
+      properties:
+        asOf: { type: string, format: date }
+        threshold: { type: number, format: double, description: Patients are flagged from this score on }
+        waitDays: { type: integer, description: A period is judged this many days after it has ended }
+        charts:
+          type: array
+          items: { $ref: "#/components/schemas/Chart" }
+    Chart:
+      type: object
+      required: [metric, expected, expectedSize, dots]
+      properties:
+        metric: { $ref: "#/components/schemas/MetricName" }
+        expected: { type: number, format: double, description: The value on the validation set }
+        expectedSize: { type: integer, description: How many validation patients that value is based on }
+        dots:
+          type: array
+          items: { $ref: "#/components/schemas/Dot" }
+    Dot:
+      type: object
+      required: [index, from, to, patients, open, size, state, low, high, alarm, trendAlarm]
+      properties:
+        index: { type: integer }
+        from: { type: string, format: date }
+        to: { type: string, format: date, description: First day after the period }
+        patients: { type: integer, description: Everybody admitted in the period so far }
+        open: { type: integer, description: Patients whose outcome was not known yet. They are left out of the value. }
+        size: { type: integer, description: "The patients the value is about, for example the septic ones for recall" }
+        hits: { type: integer, description: How many of them count towards the value. Missing for the AUC. }
+        value: { type: number, format: double, description: Missing if there is nobody to look at }
+        state: { $ref: "#/components/schemas/DotState" }
+        low: { type: number, format: double }
+        high: { type: number, format: double }
+        alarm: { type: boolean, description: The dot lies outside its limits }
+        trendAlarm: { type: boolean, description: The last weeks added together lie outside theirs }
+        recent: { type: number, format: double, description: The value of the last weeks added together }
+        recentLow: { type: number, format: double }
+        recentHigh: { type: number, format: double }
+    DotState:
+      type: string
+      description: >-
+        `running` while patients are still being admitted, `waiting` until late outcomes had time to come in, then
+        `judged`. Only judged dots can raise an alarm.
+      enum: [running, waiting, judged]
+    Stay:
+      type: object
+      required: [id, admittedAt, hours, peak, flagged, group]
+      properties:
+        id: { type: integer }
+        admittedAt: { type: string, format: date-time }
+        hours: { type: integer, description: Hours in the ICU so far }
+        peak: { type: number, format: double, description: Highest score before the onset }
+        flagged: { type: boolean }
+        flaggedAtHour: { type: integer }
+        onsetHour: { type: integer }
+        group: { $ref: "#/components/schemas/StayGroup" }
+    StayGroup:
+      type: string
+      enum: [caught, missed, false_alarm, quiet, open]
+    Scores:
+      type: object
+      required: [id, threshold, scores]
+      properties:
+        id: { type: integer }
+        threshold: { type: number, format: double }
+        onsetHour: { type: integer }
+        scores:
+          type: array
+          items: { type: number, format: float }
+    AlertPreview:
+      type: object
+      required: [years, dotsPerYear, falseAlarms, falseAlarmsByChart, quietYears, changes]
+      properties:
+        years: { type: integer, description: Years played }
+        dotsPerYear: { type: integer, description: Dots on all four charts in a year }
+        falseAlarms: { type: number, format: double, description: "Per year, on all charts together" }
+        falseAlarmsByChart:
+          type: array
+          items: { $ref: "#/components/schemas/ChartAlarms" }
+        quietYears: { type: number, format: double, description: Share of years without any false alarm }
+        changes:
+          type: array
+          items: { $ref: "#/components/schemas/ChangeNoticed" }
+    ChartAlarms:
+      type: object
+      required: [metric, perYear]
+      properties:
+        metric: { $ref: "#/components/schemas/MetricName" }
+        perYear: { type: number, format: double }
+    ChangeNoticed:
+      type: object
+      required: [change, withinFourWeeks, withinHalfYear, firstChart]
+      properties:
+        change: { type: string, enum: [second_hospital, labs_missing, fahrenheit] }
+        medianWeeks: { type: integer, description: Missing if half of the replays never noticed }
+        withinFourWeeks: { type: number, format: double }
+        withinHalfYear: { type: number, format: double }
+        firstChart: { $ref: "#/components/schemas/MetricName" }
+    Problem:
+      type: object
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
