@@ -25,7 +25,7 @@ public class Stays {
      *
      * @param onsetHour null if there was no sepsis or nobody knew yet
      * @param known     whether the outcome was known
-     * @param peak      highest score so far, up to the onset
+     * @param peak      highest score so far, before the onset
      * @param flagHour  hour of the first alert, null if there was none
      */
     public record Patient(int id, OffsetDateTime admittedAt, int hours, Integer onsetHour, boolean known, double peak,
@@ -68,7 +68,8 @@ public class Stays {
         // The rank sum gives the AUC. Patients with the same score share the average of their ranks.
         var ties = partitionBy(PERIOD, PEAK);
         var ranked = name("ranked").as(select(PERIOD, PEAK, ONSET,
-                rank().over(partitionBy(PERIOD).orderBy(PEAK)).plus(count().over(ties).minus(1).div(2.0)).as("place"))
+                rank().over(partitionBy(PERIOD).orderBy(PEAK)).cast(Double.class)
+                        .plus(count().over(ties).minus(1).cast(Double.class).div(2.0)).as("place"))
                 .from(patients).where(KNOWN));
         var place = field(name("place"), Double.class);
         var septic = count().filterWhere(ONSET.isNotNull());
@@ -104,23 +105,25 @@ public class Stays {
                 .orderBy(ADMITTED, ID).fetch(Stays::patient);
     }
 
-    /** Hourly scores of one patient, or nothing if there was no such patient yet. */
-    public Optional<Map.Entry<Patient, List<Float>>> scores(int id, OffsetDateTime asOf) {
+    public record Score(int hour, float score) {}
+
+    /** Scores of one patient, or nothing if there was no such patient yet. Some recordings start after hour 1. */
+    public Optional<Map.Entry<Patient, List<Score>>> scores(int id, OffsetDateTime asOf) {
         var cohort = db.select(COHORT.asterisk()).from(COHORT).join(STAY).on(STAY.COHORT_ID.eq(COHORT.ID))
                 .where(STAY.ID.eq(id)).fetchOptionalInto(COHORT);
         return cohort.flatMap(c -> db.selectFrom(patients(c, 1, asOf, STAY.ID.eq(id)).asTable("p")).fetchOptional(Stays::patient))
-                .map(p -> Map.entry(p, db.select(PREDICTION.SCORE).from(PREDICTION).where(PREDICTION.STAY_ID.eq(id))
-                        .and(PREDICTION.HOUR.le((short) p.hours())).orderBy(PREDICTION.HOUR).fetch(PREDICTION.SCORE)));
+                .map(p -> Map.entry(p, db.select(PREDICTION.HOUR, PREDICTION.SCORE).from(PREDICTION).where(PREDICTION.STAY_ID.eq(id))
+                        .and(PREDICTION.HOUR.le((short) p.hours())).orderBy(PREDICTION.HOUR).fetch(r -> new Score(r.value1(), r.value2()))));
     }
 
     /**
-     * One row per patient admitted before {@code asOf} who has at least one score by then. Scores after the onset do
-     * not count, because by then nobody needs the alert.
+     * One row per patient admitted before {@code asOf} who has at least one score by then. Only scores before the
+     * onset count, because from then on nobody needs the alert.
      */
     private SelectLimitStep<?> patients(CohortRecord cohort, int weeks, OffsetDateTime asOf, Condition which) {
         Condition known = OUTCOME.KNOWN_AT.le(asOf);
         Field<Short> onset = when(known, OUTCOME.ONSET_HOUR);
-        Condition counts = onset.isNull().or(PREDICTION.HOUR.le(onset));
+        Condition counts = onset.isNull().or(PREDICTION.HOUR.lt(onset));
         Field<Integer> period = floor(extractEpoch(STAY.ADMITTED_AT).minus(epoch(cohort.getStartsAt()))
                 .div(weeks * 7 * 86400)).cast(Integer.class);
         return select(STAY.ID.as(ID), STAY.ADMITTED_AT.as(ADMITTED), period.as(PERIOD), onset.cast(Integer.class).as(ONSET),

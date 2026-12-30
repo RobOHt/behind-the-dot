@@ -82,7 +82,7 @@ paths:
         - $ref: "#/components/parameters/asOf"
       responses:
         "200":
-          description: One score for every hour in the ICU up to the given moment
+          description: The scores up to the given moment
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Scores" }
@@ -241,7 +241,13 @@ components:
         onsetHour: { type: integer }
         scores:
           type: array
-          items: { type: number, format: float }
+          items: { $ref: "#/components/schemas/Score" }
+    Score:
+      type: object
+      required: [hour, score]
+      properties:
+        hour: { type: integer, description: Hour in the ICU. Some recordings begin later than hour 1. }
+        score: { type: number, format: double }
     AlertPreview:
       type: object
       required: [years, dotsPerYear, falseAlarms, falseAlarmsByChart, quietYears, changes]

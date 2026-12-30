@@ -24,13 +24,25 @@ public final class Study {
         try (var in = new FileInputStream(args[1])) {
             pool = Pool.read(in);
         }
-        var json = new StringJoiner(",\n", "{\"years\":" + years + ",\"runs\":[\n", "\n],\n\"delay\":" + Delay.run(pool, years) + "}\n");
+        var json = new StringJoiner(",\n", "{\"years\":" + years + ",\"runs\":[\n", "\n],\n\"levels\":" + levels(pool) + ",\n\"delay\":" + Delay.run(pool, years) + "}\n");
         for (int[] setting : new int[][] {{160, 160, 1}, {80, 80, 1}, {40, 40, 1}, {160, 160, 4}, {40, 160, 1}}) {
             var results = Replay.run(pool, List.copyOf(RULES.values()), setting[0], setting[1], setting[2], years, 1);
             int r = 0;
             for (String name : RULES.keySet()) json.add(line(name, setting, results.get(r++)));
         }
         Files.writeString(Path.of(args[2]), json.toString());
+    }
+
+    /** What the four metrics really are in each situation, over all recorded patients. */
+    private static String levels(Pool pool) {
+        return "{\"before\":%s,\"second_hospital\":%s,\"labs_missing\":%s,\"fahrenheit\":%s}".formatted(
+                level(Pool.tally(pool.firstHospital, Pool.Feed.NORMAL)), level(Pool.tally(pool.secondHospital, Pool.Feed.NORMAL)),
+                level(Pool.tally(pool.firstHospital, Pool.Feed.LABS_MISSING)), level(Pool.tally(pool.firstHospital, Pool.Feed.FAHRENHEIT)));
+    }
+
+    private static String level(Tally t) {
+        return "{\"patients\":%d,\"septic\":%d,\"precision\":%.4f,\"recall\":%.4f,\"auc\":%.4f,\"alert_rate\":%.4f}".formatted(t.patients(), t.septic(),
+                t.value(Metric.PRECISION), t.value(Metric.RECALL), t.value(Metric.AUC), t.value(Metric.ALERT_RATE));
     }
 
     private static String line(String rule, int[] setting, Replay.Result r) {

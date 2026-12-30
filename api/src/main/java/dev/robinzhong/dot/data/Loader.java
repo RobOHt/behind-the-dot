@@ -23,9 +23,9 @@ class Loader implements ApplicationRunner {
     private final DSLContext db;
     private final Path data;
 
-    Loader(DSLContext db, @Value("${dot.data}") Path data) {
+    Loader(DSLContext db, @Value("${dot.data}") String data) {
         this.db = db;
-        this.data = data;
+        this.data = Path.of(data);
     }
 
     @Override

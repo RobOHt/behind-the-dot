@@ -79,7 +79,7 @@ class MonitoringController implements MonitoringApi {
             StayGroup group = !p.known() ? StayGroup.OPEN
                     : p.onsetHour() != null ? (flagged ? StayGroup.CAUGHT : StayGroup.MISSED)
                     : flagged ? StayGroup.FALSE_ALARM : StayGroup.QUIET;
-            var stay = new Stay(p.id(), p.admittedAt().withOffsetSameInstant(ZoneOffset.UTC), p.hours(), p.peak(), flagged, group);
+            var stay = new Stay(p.id(), p.admittedAt().withOffsetSameInstant(ZoneOffset.UTC), p.hours(), exact((float) p.peak()), flagged, group);
             stay.setFlaggedAtHour(p.flagHour());
             stay.setOnsetHour(p.onsetHour());
             return stay;
@@ -90,7 +90,7 @@ class MonitoringController implements MonitoringApi {
     public ResponseEntity<Scores> getScores(Integer id, LocalDate asOf) {
         OffsetDateTime at = asOf == null ? OffsetDateTime.parse("9999-01-01T00:00:00Z") : midnight(asOf);
         var found = stays.scores(id, at).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "no patient " + id + " yet"));
-        var scores = new Scores(id, Pool.THRESHOLD, found.getValue());
+        var scores = new Scores(id, Pool.THRESHOLD, found.getValue().stream().map(x -> new Score(x.hour(), exact(x.score()))).toList());
         scores.setOnsetHour(found.getKey().onsetHour());
         return ResponseEntity.ok(scores);
     }
@@ -153,9 +153,13 @@ class MonitoringController implements MonitoringApi {
         return day.atStartOfDay().atOffset(ZoneOffset.UTC);
     }
 
-    /** The column holds a single precision number, so 0.06 would come out as 0.05999999865889549. */
     private static double threshold(CohortRecord year) {
-        return Double.parseDouble(year.getThreshold().toString());
+        return exact(year.getThreshold());
+    }
+
+    /** The columns hold single precision numbers, and simply widening 0.06 would give 0.05999999865889549. */
+    private static double exact(float value) {
+        return Double.parseDouble(Float.toString(value));
     }
 
     static MetricName name(Metric metric) {

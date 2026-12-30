@@ -18,8 +18,8 @@ public class Application {
 
     /** The recorded stays, in memory, for the replays. */
     @Bean
-    Pool pool(@Value("${dot.data}") Path data) throws IOException {
-        try (var in = Files.newInputStream(data.resolve("stays.csv.gz"))) {
+    Pool pool(@Value("${dot.data}") String data) throws IOException {
+        try (var in = Files.newInputStream(Path.of(data, "stays.csv.gz"))) {
             return Pool.read(in);
         }
     }

@@ -20,7 +20,7 @@ s = pl.read_parquet(SRC / "scores.parquet")
 # SepsisLabel turns 1 six hours before the clinical onset.
 onset = s.filter(pl.col("SepsisLabel") == 1).group_by("stay").agg((pl.col("ICULOS").min() + 6).cast(pl.Int32).alias("onset"))
 s = s.join(onset, on="stay", how="left", maintain_order="left")
-before = pl.col("onset").is_null() | (pl.col("ICULOS") <= pl.col("onset"))
+before = pl.col("onset").is_null() | (pl.col("ICULOS") < pl.col("onset"))
 stays = (
     s.group_by(["site", "part", "stay"], maintain_order=True)
     .agg(
