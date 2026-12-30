@@ -1,8 +1,14 @@
 #!/bin/bash
+# Starts Postgres and then the API. If either of them ends, the container ends too.
 set -euo pipefail
 rm -f "$PGDATA/postmaster.pid"
-pg_ctl start -W -l /tmp/postgres.log > /dev/null
-trap 'kill -TERM $java; wait $java; pg_ctl stop -m fast' TERM INT
-java -XX:SharedArchiveFile=/app/classes.jsa -XX:TieredStopAtLevel=${JIT_LEVEL:-4} -XX:+UseSerialGC -Xmx512m -jar app.jar &
-java=$!
-wait $java
+# No socket file, because some hosts mount an empty /run and there is nowhere to put it.
+postgres -c unix_socket_directories='' &
+for _ in $(seq 300); do
+    pg_isready -q -h 127.0.0.1 -U dot && break
+    kill -0 $! || exit 1
+    sleep 0.1
+done
+java -XX:SharedArchiveFile=/app/classes.jsa -XX:+UseSerialGC -Xmx512m -jar app.jar &
+trap 'kill $(jobs -p)' TERM INT
+wait -n

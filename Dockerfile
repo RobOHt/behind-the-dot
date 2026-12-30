@@ -14,10 +14,11 @@ FROM postgres:18-bookworm
 COPY --from=jre /opt/java/openjdk /opt/java
 COPY --from=build --chown=postgres /app /app
 COPY --chown=postgres data/*.csv.gz /app/data/
-COPY --chown=postgres docker/ /app/
+COPY --chown=postgres docker/prepare.sh docker/postgres.conf /app/
 ENV PATH=/opt/java/bin:$PATH PGDATA=/app/db DATA_DIR=/app/data DATABASE_URL=jdbc:postgresql://127.0.0.1:5432/dot
 WORKDIR /app
 USER postgres
 RUN ./prepare.sh
+COPY --chown=postgres docker/start.sh /app/
 EXPOSE 8080
 ENTRYPOINT ["/app/start.sh"]
