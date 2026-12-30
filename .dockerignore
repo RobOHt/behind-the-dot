@@ -1,0 +1,8 @@
+**/node_modules
+**/build
+**/.gradle
+web
+edge
+ml
+docs
+.git

@@ -13,7 +13,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 /** Applies the changelog to an empty Postgres and writes the jOOQ classes for what is in it afterwards. */
 public class GenerateJooq {
     public static void main(String[] args) throws Exception {
-        try (var postgres = new PostgreSQLContainer("postgres:17-alpine")) {
+        try (var postgres = new PostgreSQLContainer("postgres:18-alpine")) {
             postgres.start();
             try (var connection = DriverManager.getConnection(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())) {
                 var database = DatabaseFactory.getInstance().findCorrectDatabaseImplementation(new JdbcConnection(connection));

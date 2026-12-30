@@ -11,14 +11,18 @@ import java.sql.SQLException;
 import java.util.zip.GZIPInputStream;
 import org.jooq.DSLContext;
 import org.postgresql.PGConnection;
+import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.ApplicationArguments;
-import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
 import org.springframework.stereotype.Component;
 
-/** Fills an empty database from the files in data/. One transaction, so a stopped load leaves nothing behind. */
+/**
+ * Fills an empty database from the files in data/. One transaction, so a stopped load leaves nothing behind. It runs
+ * after the changelog and before the port opens, so nobody ever sees half of the patients.
+ */
 @Component
-class Loader implements ApplicationRunner {
+@DependsOnDatabaseInitialization
+class Loader implements SmartInitializingSingleton {
 
     private final DSLContext db;
     private final Path data;
@@ -29,7 +33,7 @@ class Loader implements ApplicationRunner {
     }
 
     @Override
-    public void run(ApplicationArguments args) {
+    public void afterSingletonsInstantiated() {
         if (db.fetchExists(STAY)) return;
         db.connection(connection -> {
             connection.setAutoCommit(false);

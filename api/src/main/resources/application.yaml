@@ -4,7 +4,7 @@ spring:
     url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/dot}
     username: ${DATABASE_USER:dot}
     password: ${DATABASE_PASSWORD:dot}
-    hikari.maximum-pool-size: 4
+    hikari: { maximum-pool-size: 4, initialization-fail-timeout: 60000 }
   liquibase.change-log: classpath:db/changelog.yaml
   jooq.sql-dialect: postgres
   jackson.default-property-inclusion: non_null

@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "types": "openapi-typescript ../api/openapi.yaml -o src/api/schema.ts",
+    "types": "npx --yes -p typescript@5 -p openapi-typescript@7.13.0 openapi-typescript ../api/openapi.yaml -o src/api/schema.ts",
     "lint": "oxlint src e2e .storybook --deny-warnings",
     "test": "vitest run",
     "e2e": "playwright test",

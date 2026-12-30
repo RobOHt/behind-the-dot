@@ -18,13 +18,13 @@ type Props = {
   onOpen?: (index: number) => void;
 };
 
-const pad = { left: 38, right: 10, top: 14, bottom: 24 };
+const pad = { left: 38, right: 10, top: 22, bottom: 24 };
 
 /**
  * One metric over the year. The band is what is unremarkable for the number of patients behind each dot, so it can be
  * a different one for every dot. The chart is a single stop for the keyboard, arrow keys move between the dots.
  */
-export function ControlChart({ metric, expected, dots, firstDay, lastDay, changedOn, changeName, height = 230, onOpen }: Props) {
+export function ControlChart({ metric, expected, dots, firstDay, lastDay, changedOn, changeName, height = 238, onOpen }: Props) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [active, setActive] = useState<number | null>(null);
   const [focused, setFocused] = useState(false);
@@ -99,8 +99,8 @@ export function ControlChart({ metric, expected, dots, firstDay, lastDay, change
         <line x1={pad.left} x2={width - pad.right} y1={y(expected)} y2={y(expected)} stroke={ink.expected} strokeDasharray="2 4" />
         {changedOn && (
           <g>
-            <line x1={x(changedOn)} x2={x(changedOn)} y1={pad.top - 6} y2={height - pad.bottom} stroke={ink.text} />
-            <text x={x(changedOn) + 5} y={pad.top + 2} fontSize={11} fontWeight={600} fill={ink.text}>{changeName}</text>
+            <line x1={x(changedOn)} x2={x(changedOn)} y1={2} y2={height - pad.bottom} stroke={ink.text} />
+            <text x={x(changedOn) + 5} y={11} fontSize={11} fontWeight={600} fill={ink.text}>{changeName}</text>
           </g>
         )}
         {lines.map((points) => <polyline key={points.slice(0, 24)} points={points} fill="none" stroke={ink.line} strokeWidth={1.5} strokeOpacity={0.45} strokeLinejoin="round" />)}
