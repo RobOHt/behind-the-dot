@@ -28,7 +28,7 @@ describe("ControlChart", () => {
     await userEvent.keyboard("{Enter}");
     expect(open).toHaveBeenLastCalledWith(2);
     await userEvent.keyboard("{End}{ArrowRight}");
-    expect(screen.getByRole("status")).toHaveTextContent("31 of 60 patients still open");
+    expect(screen.getByRole("status")).toHaveTextContent("31 of 60 patients is still open");
   });
 
   it("draws an empty chart before the first week", () => {

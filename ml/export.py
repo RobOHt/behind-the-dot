@@ -30,6 +30,7 @@ stays = (
         pl.col("score_labs_down").filter(before).max().alias("peak_labs_down"),
         pl.col("score_temp_f").filter(before).max().alias("peak_temp_f"),
         pl.col("ICULOS").filter(before & (pl.col("score").round(4) >= THRESHOLD)).min().cast(pl.Int32).alias("first_flag"),
+        (pl.col("SepsisLabel").sort_by("ICULOS").first() == 1).alias("labelled_from_start"),
     )
     .sort(["site", "part", "stay"])
 )

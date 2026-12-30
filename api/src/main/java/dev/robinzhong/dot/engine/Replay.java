@@ -25,24 +25,24 @@ public final class Replay {
     public enum Change { SECOND_HOSPITAL, LABS_MISSING, FAHRENHEIT }
 
     /** Alarms of one year. The index is the metric's, the last one stands for any of the four charts. */
-    private record Year(int[] falseAlarms, Map<Change, int[]> dotsUntilNoticed) {}
+    private record Year(int[] falseAlarms, Map<Change, int[]> daysUntilNoticed) {}
 
     /**
      * @param falseAlarms  dots per year with an alarm although nothing had changed, per metric and then for all charts
      * @param quietYears   share of years without a single false alarm on any chart
-     * @param noticed      for each change and each metric (then any chart), the weeks until the first alarm in every
-     *                     replay, sorted, with {@link Integer#MAX_VALUE} if there was none by the end of the year
+     * @param noticed      for each change and each metric (then any chart), the days until the first alarm could be
+     *                     seen, sorted, with {@link Integer#MAX_VALUE} if there was none by the end of the year
      */
     public record Result(int years, double[] falseAlarms, double quietYears, Map<Change, int[][]> noticed) {
 
-        /** Share of replays in which the change was noticed within so many weeks. */
-        public double within(Change change, int metric, int weeks) {
+        /** Share of replays in which the change was noticed within so many days. */
+        public double within(Change change, int metric, int days) {
             int[] v = noticed.get(change)[metric];
-            return (double) Arrays.stream(v).filter(x -> x <= weeks).count() / v.length;
+            return (double) Arrays.stream(v).filter(x -> x <= days).count() / v.length;
         }
 
-        /** Weeks until half of the replays had noticed, or null if fewer than half did by the end of the year. */
-        public Integer medianWeeks(Change change, int metric) {
+        /** Days until half of the replays had noticed, or null if fewer than half did by the end of the year. */
+        public Integer medianDays(Change change, int metric) {
             int[] v = noticed.get(change)[metric];
             int m = v[(v.length - 1) / 2];
             return m == Integer.MAX_VALUE ? null : m;
@@ -77,7 +77,7 @@ public final class Replay {
                 for (int m = 0; m <= ANY; m++) alarms[m] += (double) year.falseAlarms[m] / years;
                 if (year.falseAlarms[ANY] == 0) quiet++;
                 for (Change c : Change.values()) {
-                    for (int m = 0; m <= ANY; m++) noticed.get(c)[m][y] = year.dotsUntilNoticed.get(c)[m];
+                    for (int m = 0; m <= ANY; m++) noticed.get(c)[m][y] = year.daysUntilNoticed.get(c)[m];
                 }
             }
             noticed.values().forEach(byMetric -> Arrays.stream(byMetric).forEach(Arrays::sort));
@@ -117,7 +117,7 @@ public final class Replay {
                     var verdicts = judge.judge(m, dots);
                     for (int i = before; i < verdicts.size(); i++) {
                         if (verdicts.get(i).alarm()) {
-                            first[m.ordinal()] = (i - before + 1) * weeksPerDot;
+                            first[m.ordinal()] = (i - before + 1) * weeksPerDot * 7 + m.waitDays;
                             break;
                         }
                     }

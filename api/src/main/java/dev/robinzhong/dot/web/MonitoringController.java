@@ -21,8 +21,6 @@ import org.springframework.web.server.ResponseStatusException;
 class MonitoringController implements MonitoringApi {
 
     static final int WEEKS = 52;
-    /** Sepsis mostly comes late in a stay. After a week 98% of the septic patients are known, after two days 85%. */
-    static final int WAIT_DAYS = 7;
     /** The longest stay is 14 days. */
     private static final int LAST_OUTCOME_DAYS = 14;
 
@@ -55,18 +53,18 @@ class MonitoringController implements MonitoringApi {
         var periods = stays.periods(year, weeks, midnight(day));
         List<Stays.Period> shown = new ArrayList<>();
         for (int i = 0; i < WEEKS / weeks && from(year, i, weeks).isBefore(day); i++) {
-            shown.add(periods.getOrDefault(i, new Stays.Period(new Tally(0, 0, 0, 0, Double.NaN), 0)));
+            shown.add(periods.getOrDefault(i, Stays.Period.EMPTY));
         }
-        List<Tally> tallies = shown.stream().map(Stays.Period::tally).toList();
         List<Chart> charts = new ArrayList<>();
         for (Metric metric : Metric.values()) {
+            List<Tally> tallies = shown.stream().map(p -> p.tally(metric)).toList();
             var verdicts = judge.judge(metric, tallies);
             List<Dot> dots = new ArrayList<>();
             for (int i = 0; i < shown.size(); i++) dots.add(dot(year, day, weeks, metric, i, shown.get(i), verdicts.get(i)));
             Tally whole = baseline.whole();
-            charts.add(new Chart(name(metric), whole.value(metric), whole.size(metric), dots));
+            charts.add(new Chart(name(metric), whole.value(metric), whole.size(metric), metric.waitDays, dots));
         }
-        return ResponseEntity.ok(new Dashboard(day, threshold(year), WAIT_DAYS, charts));
+        return ResponseEntity.ok(new Dashboard(day, threshold(year), charts));
     }
 
     @Override
@@ -79,7 +77,8 @@ class MonitoringController implements MonitoringApi {
             StayGroup group = !p.known() ? StayGroup.OPEN
                     : p.onsetHour() != null ? (flagged ? StayGroup.CAUGHT : StayGroup.MISSED)
                     : flagged ? StayGroup.FALSE_ALARM : StayGroup.QUIET;
-            var stay = new Stay(p.id(), p.admittedAt().withOffsetSameInstant(ZoneOffset.UTC), p.hours(), exact((float) p.peak()), flagged, group);
+            var stay = new Stay(p.id(), p.admittedAt().withOffsetSameInstant(ZoneOffset.UTC), p.hours(), flagged, group);
+            if (p.peak() != null) stay.setPeak(exact(p.peak().floatValue()));
             stay.setFlaggedAtHour(p.flagHour());
             stay.setOnsetHour(p.onsetHour());
             return stay;
@@ -88,19 +87,19 @@ class MonitoringController implements MonitoringApi {
 
     @Override
     public ResponseEntity<Scores> getScores(Integer id, LocalDate asOf) {
-        OffsetDateTime at = asOf == null ? OffsetDateTime.parse("9999-01-01T00:00:00Z") : midnight(asOf);
-        var found = stays.scores(id, at).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "no patient " + id + " yet"));
-        var scores = new Scores(id, Pool.THRESHOLD, found.getValue().stream().map(x -> new Score(x.hour(), exact(x.score()))).toList());
+        CohortRecord cohort = stays.cohortOf(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "no patient " + id));
+        var found = stays.scores(cohort, id, midnight(moment(cohort, asOf))).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "no patient " + id + " yet"));
+        var scores = new Scores(id, threshold(cohort), found.getValue().stream().map(x -> new Score(x.hour(), exact(x.score()))).toList());
         scores.setOnsetHour(found.getKey().onsetHour());
         return ResponseEntity.ok(scores);
     }
 
     private static Dot dot(CohortRecord year, LocalDate day, int weeks, Metric metric, int i, Stays.Period period, Judge.Verdict v) {
-        Tally t = period.tally();
+        Tally t = period.tally(metric);
         LocalDate from = from(year, i, weeks), to = from.plusWeeks(weeks);
-        DotState state = day.isBefore(to) ? DotState.RUNNING : day.isBefore(to.plusDays(WAIT_DAYS)) ? DotState.WAITING : DotState.JUDGED;
+        DotState state = day.isBefore(to) ? DotState.RUNNING : day.isBefore(to.plusDays(metric.waitDays)) ? DotState.WAITING : DotState.JUDGED;
         boolean judged = state == DotState.JUDGED;
-        var dot = new Dot(i, from, to, t.patients() + period.open(), period.open(), t.size(metric), state,
+        var dot = new Dot(i, from, to, period.admitted(), period.open(), t.size(metric), state,
                 v.limits().low(), v.limits().high(), judged && v.dot(), judged && v.trend());
         if (metric != Metric.AUC) dot.setHits(t.hits(metric));
         double value = t.value(metric);
@@ -120,9 +119,9 @@ class MonitoringController implements MonitoringApi {
                 patients.stream().filter(p -> p.onsetHour() != null).mapToDouble(Stays.Patient::peak).toArray(),
                 patients.stream().filter(p -> p.onsetHour() == null).mapToDouble(Stays.Patient::peak).toArray());
         OffsetDateTime end = OffsetDateTime.parse("9999-01-01T00:00:00Z");
-        List<Tally> periods = stays.periods(validation, weeks, end).values().stream().map(Stays.Period::tally).toList();
+        List<Tally> periods = stays.periods(validation, weeks, end).values().stream().map(Stays.Period::known).toList();
         int full = periods.stream().mapToInt(Tally::patients).max().orElse(0);
-        Tally whole = stays.periods(validation, 1000, end).get(0).tally();
+        Tally whole = stays.periods(validation, 1000, end).get(0).known();
         return new Baseline(whole, periods.stream().filter(p -> p.patients() == full).toList(), spread.septicSpread(), spread.healthySpread());
     }
 

@@ -44,7 +44,7 @@ public final class Judge {
         double expected = baseline.whole().value(metric);
         if (!(rule instanceof Rule.PatientCount count)) {
             Limits limits = bands.computeIfAbsent(metric, m -> switch (rule) {
-                case Rule.WholeSetBand r -> Limits.around(expected, r.deviations() * baseline.wholeSetDeviation(m));
+                case Rule.StandardErrorBand r -> Limits.around(expected, r.errors() * baseline.standardError(m));
                 case Rule.PeriodBand r -> Limits.around(expected, r.deviations() * baseline.periodDeviation(m));
                 case Rule.PatientCount r -> throw new IllegalStateException();
             });

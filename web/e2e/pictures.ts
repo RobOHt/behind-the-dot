@@ -20,11 +20,11 @@ const open = (chart: string, at: number) => async () => {
   await el.click({ position: { x: box.width * at, y: box.height / 2 } });
   await page.getByRole("dialog").getByRole("button", { name: /^Caught/ }).first().click();
 };
-await shot("01-narrow-band", "/?rule=whole-set-band");
+await shot("01-narrow-band", "/?rule=standard-error-band");
 await shot("02-counted-from-patients", "/");
 await shot("03-new-hospital", "/?year=second-hospital");
 await shot("04-behind-a-dot", "/?year=second-hospital", open("Recall", 0.7));
-await shot("05-monday-morning", "/?asOf=2026-06-15");
+await shot("05-monday-morning", "/?asOf=2026-06-08");
 await shot("06-try-an-alert", "/alerts?rule=period-band&deviations=3");
 await shot("07-findings", "/findings");
 await chrome.close();

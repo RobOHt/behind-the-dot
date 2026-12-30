@@ -103,7 +103,7 @@ export interface components {
          * @default patient-count
          * @enum {string}
          */
-        RuleKind: "patient-count" | "period-band" | "whole-set-band";
+        RuleKind: "patient-count" | "period-band" | "standard-error-band";
         /** @enum {string} */
         MetricName: "precision" | "recall" | "auc" | "alert_rate";
         Cohort: {
@@ -131,8 +131,6 @@ export interface components {
              * @description Patients are flagged from this score on
              */
             threshold: number;
-            /** @description A period is judged this many days after it has ended */
-            waitDays: number;
             charts: components["schemas"]["Chart"][];
         };
         Chart: {
@@ -144,6 +142,8 @@ export interface components {
             expected: number;
             /** @description How many validation patients that value is based on */
             expectedSize: number;
+            /** @description A period is judged this many days after it has ended */
+            waitDays: number;
             dots: components["schemas"]["Dot"][];
         };
         Dot: {
@@ -157,7 +157,7 @@ export interface components {
             to: string;
             /** @description Everybody admitted in the period so far */
             patients: number;
-            /** @description Patients whose outcome was not known yet. They are left out of the value. */
+            /** @description Patients whose outcome was not known yet. Only the alert rate counts them. */
             open: number;
             /** @description The patients the value is about, for example the septic ones for recall */
             size: number;
@@ -200,9 +200,9 @@ export interface components {
             hours: number;
             /**
              * Format: double
-             * @description Highest score before the onset
+             * @description Highest score before the onset. Missing if there was no score yet.
              */
-            peak: number;
+            peak?: number;
             flagged: boolean;
             flaggedAtHour?: number;
             onsetHour?: number;
@@ -246,11 +246,12 @@ export interface components {
             /** Format: double */
             perYear: number;
         };
+        /** @description Times count from the change until the alarm can be seen, with the days a period waits to be judged. */
         ChangeNoticed: {
             /** @enum {string} */
             change: "second_hospital" | "labs_missing" | "fahrenheit";
             /** @description Missing if half of the replays never noticed */
-            medianWeeks?: number;
+            medianDays?: number;
             /** Format: double */
             withinFourWeeks: number;
             /** Format: double */
@@ -282,7 +283,7 @@ export interface components {
         asOf: string;
         weeksPerDot: 1 | 2 | 4;
         rule: components["schemas"]["RuleKind"];
-        /** @description Width of the band, for the two rules that use one */
+        /** @description Width of the band, for the two rules that use one. Standard deviations for `period-band`, standard errors for `standard-error-band`. */
         deviations: 1 | 2 | 3;
         /** @description False alarms a year you can live with, all four charts together. Only for `patient-count`. */
         falseAlarms: number;
@@ -322,7 +323,7 @@ export interface operations {
                 asOf?: components["parameters"]["asOf"];
                 weeksPerDot?: components["parameters"]["weeksPerDot"];
                 rule?: components["parameters"]["rule"];
-                /** @description Width of the band, for the two rules that use one */
+                /** @description Width of the band, for the two rules that use one. Standard deviations for `period-band`, standard errors for `standard-error-band`. */
                 deviations?: components["parameters"]["deviations"];
                 /** @description False alarms a year you can live with, all four charts together. Only for `patient-count`. */
                 falseAlarms?: components["parameters"]["falseAlarms"];
@@ -411,7 +412,7 @@ export interface operations {
             query?: {
                 weeksPerDot?: components["parameters"]["weeksPerDot"];
                 rule?: components["parameters"]["rule"];
-                /** @description Width of the band, for the two rules that use one */
+                /** @description Width of the band, for the two rules that use one. Standard deviations for `period-band`, standard errors for `standard-error-band`. */
                 deviations?: components["parameters"]["deviations"];
                 /** @description False alarms a year you can live with, all four charts together. Only for `patient-count`. */
                 falseAlarms?: components["parameters"]["falseAlarms"];

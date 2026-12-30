@@ -12,10 +12,10 @@ test("a narrow band calls most of a quiet year an alarm", async ({ page }) => {
   await page.goto("/");
   await ready(page);
   expect(await alarms(page)).toBeLessThan(5);
-  await page.getByRole("button", { name: "±2 SD of the validation set" }).click();
+  await page.getByRole("button", { name: "±2 SE of the validation value" }).click();
   await expect.poll(() => alarms(page)).toBeGreaterThan(100);
   await expect(page.getByTestId("alarms-recall")).toContainText(/\d+ alarms/);
-  await expect(page).toHaveURL(/rule=whole-set-band/);
+  await expect(page).toHaveURL(/rule=standard-error-band/);
   await page.reload();
   await expect.poll(() => alarms(page)).toBeGreaterThan(100);
 });
@@ -35,8 +35,40 @@ test("a dot opens the patients behind it", async ({ page }) => {
   await expect(drawer.getByRole("button", { name: /^(Caught|Missed)/ })).toHaveCount(Number(size));
   await drawer.getByRole("button", { name: /^Caught/ }).first().click();
   await expect(drawer.getByRole("img", { name: /Hourly scores.*First alert in hour \d+.*Sepsis began/ })).toBeVisible();
+  await expect(page).toHaveURL(/dot=recall-\d+/);
+  await page.reload();
+  await expect(drawer.getByText(`${hits} of ${size} patients with sepsis`)).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
+  await expect(page).toHaveURL(/\?year=labs-missing$/);
+});
+
+test("back closes the patients and stays on the page", async ({ page }) => {
+  await page.goto("/alerts");
+  await page.getByRole("link", { name: "Charts" }).click();
+  await ready(page);
+  await page.getByRole("region", { name: "Recall" }).getByRole("button", { name: "Table" }).click();
+  await page.getByRole("button", { name: "Jan 5 to Jan 11" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("How many patients");
+});
+
+test("nothing old is shown while new charts load", async ({ page }) => {
+  await page.goto("/?rule=standard-error-band");
+  await expect.poll(() => alarms(page)).toBeGreaterThan(100);
+  let go = () => {};
+  const held = new Promise<void>((r) => { go = r; });
+  await page.route("**/second-hospital/dashboard**", async (r) => { await held; await r.continue(); });
+  await page.getByRole("button", { name: "New hospital" }).click();
+  await expect(page.getByTestId("summary")).toContainText("Loading the charts");
+  await expect(page.getByTestId("summary")).not.toContainText("judged dots");
+  const box = (await page.getByRole("application", { name: /^Recall/, includeHidden: true }).boundingBox())!;
+  await page.mouse.click(box.x + box.width * 0.7, box.y + box.height * 0.5);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  go();
+  await ready(page);
 });
 
 test("charts go back in time and leave the newest week unjudged", async ({ page }) => {
@@ -68,7 +100,7 @@ test("an alert can be tried and then used", async ({ page }) => {
   const number = page.getByTestId("false-alarms");
   await expect(number).toHaveText(/^\d/);
   expect(Number(await number.textContent())).toBeLessThan(2.5);
-  await page.getByRole("radio", { name: /whole validation set/ }).click();
+  await page.getByRole("radio", { name: /error of the validation value/ }).click();
   await expect.poll(async () => Number(await number.textContent())).toBeGreaterThan(100);
   await page.getByRole("radio", { name: /between weeks/ }).click();
   await page.getByRole("button", { name: "3 SD" }).click();
@@ -85,7 +117,7 @@ test("a problem is said out loud", async ({ page }) => {
   await expect(page.getByRole("alert")).toContainText("The database is away.");
 });
 
-for (const path of ["/", "/?rule=whole-set-band&asOf=2026-09-14", "/alerts", "/findings"]) {
+for (const path of ["/", "/?rule=standard-error-band&asOf=2026-09-14", "/alerts", "/findings"]) {
   test(`${path} is accessible and fits the screen`, async ({ page }) => {
     await page.goto(path);
     if (path.startsWith("/?") || path === "/") await ready(page);

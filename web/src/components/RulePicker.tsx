@@ -14,8 +14,8 @@ import type { RuleKind, RuleSettings } from "../api/client";
 
 const kinds: { kind: RuleKind; name: string; about: string }[] = [
   { kind: "patient-count", name: "Limits for the patients behind each dot", about: "Wider for a dot with 10 patients than for one with 100." },
-  { kind: "period-band", name: "Fixed band, measured between weeks", about: "Validation value plus or minus the spread between validation weeks." },
-  { kind: "whole-set-band", name: "Fixed band, measured on the whole validation set", about: "Validation value plus or minus the standard deviation over all 4,000 patients." },
+  { kind: "period-band", name: "Fixed band, measured between weeks", about: "Validation value plus or minus the standard deviation between validation periods as long as a dot." },
+  { kind: "standard-error-band", name: "Fixed band, from the error of the validation value", about: "Validation value plus or minus its standard error. A bootstrap of the validation set reports this number as a standard deviation." },
 ];
 
 type Props = { value: RuleSettings; onChange: (next: Partial<RuleSettings>) => void };
@@ -50,7 +50,7 @@ export function RulePicker({ value, onChange }: Props) {
         <Box>
           <Typography id="deviations" sx={{ fontWeight: 600, fontSize: 15, mb: 0.5 }}>Width of the band</Typography>
           <ToggleButtonGroup exclusive size="small" aria-labelledby="deviations" value={value.deviations} onChange={(_, v) => v && onChange({ deviations: v })}>
-            {([1, 2, 3] as const).map((d) => <ToggleButton key={d} value={d}>{d} SD</ToggleButton>)}
+            {([1, 2, 3] as const).map((d) => <ToggleButton key={d} value={d}>{d} {value.rule === "period-band" ? "SD" : "SE"}</ToggleButton>)}
           </ToggleButtonGroup>
         </Box>
       )}

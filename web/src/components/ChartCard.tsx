@@ -40,7 +40,7 @@ export function ChartCard({ chart, year, lastDay, onOpen }: Props) {
         <Box sx={{ maxHeight: 300, overflow: "auto" }} tabIndex={0} role="region" aria-label={`${words.name} as a table`}>
           <Table size="small" stickyHeader>
             <TableHead>
-              <TableRow><TableCell>Period</TableCell><TableCell align="right">Value</TableCell><TableCell align="right">Patients</TableCell><TableCell align="right">Limits</TableCell><TableCell>State</TableCell></TableRow>
+              <TableRow><TableCell>Period</TableCell><TableCell align="right">Value</TableCell><TableCell align="right">{words.who[0]!.toUpperCase() + words.who.slice(1)}</TableCell><TableCell align="right">Limits</TableCell><TableCell>State</TableCell></TableRow>
             </TableHead>
             <TableBody>
               {dots.map((d) => (
@@ -49,7 +49,7 @@ export function ChartCard({ chart, year, lastDay, onOpen }: Props) {
                   <TableCell align="right">{show(metric, d.value)}</TableCell>
                   <TableCell align="right">{d.size}</TableCell>
                   <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>{show(metric, d.low)} to {show(metric, d.high)}</TableCell>
-                  <TableCell sx={{ color: isAlarm(d) ? ink.alarm : undefined }}>{d.alarm ? "Alarm" : d.trendAlarm ? "Alarm, last 8 weeks" : d.state === "judged" ? "Fine" : `${d.open} still open`}</TableCell>
+                  <TableCell sx={{ color: isAlarm(d) ? ink.alarm : undefined }}>{d.alarm ? "Alarm" : d.trendAlarm ? "Alarm, last 8 weeks" : d.state === "judged" ? "Fine" : "Not judged yet"}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

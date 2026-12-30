@@ -50,7 +50,25 @@ class ApiTest {
     static final LocalDate START = LocalDate.parse("2026-01-05");
 
     /** A patient straight from the files, without the database. */
-    record Row(int id, int minute, int hours, int onset, TreeMap<Integer, Float> scores) {}
+    record Row(int id, int minute, int hours, int onset, TreeMap<Integer, Float> scores) {
+        boolean known(long now) {
+            return minute + 60L * (onset > 0 ? onset : hours) <= now;
+        }
+
+        /** The scores that count, those before the onset. An onset that nobody knows of yet lies ahead anyway. */
+        private Collection<Map.Entry<Integer, Float>> counted(long now) {
+            int until = (int) Math.min(9999, Math.floorDiv(now - minute, 60L));
+            return scores.headMap(until, true).entrySet().stream().filter(s -> onset == 0 || s.getKey() < onset).toList();
+        }
+
+        float peak(long now) {
+            return counted(now).stream().map(Map.Entry::getValue).max(Float::compare).orElse(0f);
+        }
+
+        Integer firstFlag(long now) {
+            return counted(now).stream().filter(s -> s.getValue() >= 0.06f).map(Map.Entry::getKey).findFirst().orElse(null);
+        }
+    }
 
     static final Map<Integer, List<Row>> rows = new HashMap<>();
 
@@ -93,19 +111,19 @@ class ApiTest {
         int dots = body.get("charts").get(0).get("dots").size();
         assertEquals(Math.min(52 / weeks, (int) Math.ceil(now / (weeks * 10080.0))), dots);
         for (int i = 0; i < dots; i++) {
-            int open = 0, flagged = 0, caught = 0;
+            int open = 0, flagged = 0, caught = 0, admitted = 0, flaggedSoFar = 0;
             List<Float> septic = new ArrayList<>(), healthy = new ArrayList<>();
             for (Row r : rows.get(YEARS.get(slug))) {
                 if (r.minute / (weeks * 10080) != i) continue;
-                var seen = r.scores.headMap((int) Math.min(9999, Math.floorDiv(now - r.minute, 60L)), true);
-                if (now <= r.minute || seen.isEmpty()) continue; // not scored yet, so nobody has heard of this patient
-                boolean known = r.minute + 60L * (r.onset > 0 ? r.onset : r.hours) <= now;
+                if (now <= r.minute) continue;
+                admitted++;
+                boolean known = r.known(now);
+                float peak = r.peak(now);
+                if (peak >= 0.06f) flaggedSoFar++;
                 if (!known) {
                     open++;
                     continue;
                 }
-                float peak = 0;
-                for (var s : seen.entrySet()) if (r.onset == 0 || s.getKey() < r.onset) peak = Math.max(peak, s.getValue());
                 (r.onset > 0 ? septic : healthy).add(peak);
                 if (peak >= 0.06f) {
                     flagged++;
@@ -117,12 +135,13 @@ class ApiTest {
             String where = slug + " " + asOf + " dot " + i;
             JsonNode precision = dot(body, 0, i), recall = dot(body, 1, i), auc = dot(body, 2, i), rate = dot(body, 3, i);
             assertEquals(open, rate.get("open").asInt(), where);
-            assertEquals(septic.size() + healthy.size() + open, rate.get("patients").asInt(), where);
+            assertEquals(admitted, rate.get("patients").asInt(), where);
+            assertEquals(admitted, rate.get("size").asInt(), where);
+            assertEquals(flaggedSoFar, rate.get("hits").asInt(), where);
             assertEquals(flagged, precision.get("size").asInt(), where);
             assertEquals(caught, precision.get("hits").asInt(), where);
             assertEquals(septic.size(), recall.get("size").asInt(), where);
             assertEquals(caught, recall.get("hits").asInt(), where);
-            assertEquals(flagged, rate.get("hits").asInt(), where);
             if (septic.isEmpty() || healthy.isEmpty()) assertNull(auc.get("value"), where);
             else assertEquals(pairs / septic.size() / healthy.size(), auc.get("value").asDouble(), 1e-9, where);
         }
@@ -132,17 +151,90 @@ class ApiTest {
         return body.get("charts").get(chart).get("dots").get(i);
     }
 
+    /** The findings page says so. */
+    @Test
+    void precisionReadsTooLowOnMostMondays() {
+        JsonNode whole = get("/api/cohorts/steady/dashboard", 200);
+        int low = 0;
+        for (int week = 0; week < 52; week++) {
+            JsonNode monday = get("/api/cohorts/steady/dashboard?asOf=" + START.plusWeeks(week + 1), 200);
+            if (dot(monday, 0, week).get("value").asDouble() < dot(whole, 0, week).get("value").asDouble()) low++;
+        }
+        assertEquals(41, low);
+    }
+
     @Test
     void onlyJudgedDotsRaiseAnAlarm() {
-        JsonNode body = get("/api/cohorts/steady/dashboard?rule=whole-set-band&deviations=1&asOf=2026-06-15", 200);
+        JsonNode body = get("/api/cohorts/steady/dashboard?rule=standard-error-band&deviations=1&asOf=2026-06-15", 200);
         for (JsonNode chart : body.get("charts")) {
             JsonNode dots = chart.get("dots");
             assertEquals("waiting", dots.get(dots.size() - 1).get("state").asString());
-            assertEquals("judged", dots.get(dots.size() - 2).get("state").asString());
             assertFalse(dots.get(dots.size() - 1).get("alarm").asBoolean());
+            assertEquals("judged", dots.get(dots.size() - 2).get("state").asString());
         }
+        // On Wednesday two days have passed, which is enough for the alert rate and for nothing else.
+        JsonNode wednesday = get("/api/cohorts/steady/dashboard?asOf=2026-06-17", 200);
+        assertEquals("waiting", dot(wednesday, 0, 22).get("state").asString());
+        assertEquals("judged", dot(wednesday, 3, 22).get("state").asString());
         JsonNode midweek = get("/api/cohorts/steady/dashboard?asOf=2026-06-17", 200).get("charts").get(0).get("dots");
         assertEquals("running", midweek.get(midweek.size() - 1).get("state").asString());
+    }
+
+    /** Fixed answers for a few charts. The first is the picture at the top of the README. */
+    @Test
+    void raisesTheseAlarms() {
+        JsonNode narrow = get("/api/cohorts/steady/dashboard?rule=standard-error-band&deviations=2", 200);
+        assertEquals(List.of(40, 34, 42, 36), alarms(narrow, "alarm").stream().map(List::size).toList());
+        JsonNode mine = get("/api/cohorts/steady/dashboard?falseAlarms=2&recentWeeks=8", 200);
+        assertEquals(List.of(List.of(), List.of(), List.of(), List.of()), alarms(mine, "alarm"));
+        JsonNode heat = get("/api/cohorts/fahrenheit/dashboard?falseAlarms=2&recentWeeks=8", 200);
+        assertEquals(java.util.stream.IntStream.range(26, 52).boxed().toList(), alarms(heat, "alarm").get(3));
+        assertEquals(List.of(25, 18, 7, 26), alarms(heat, "trendAlarm").stream().map(List::size).toList());
+        assertEquals(List.of(2, 43, 47, 48), alarms(get("/api/cohorts/second-hospital/dashboard?rule=period-band&deviations=3", 200), "alarm").get(0));
+        for (JsonNode body : List.of(narrow, mine, heat)) {
+            for (JsonNode chart : body.get("charts")) {
+                for (JsonNode d : chart.get("dots")) {
+                    double v = d.get("value").asDouble();
+                    assertEquals(v < d.get("low").asDouble() - 1e-9 || v > d.get("high").asDouble() + 1e-9, d.get("alarm").asBoolean());
+                }
+            }
+        }
+        // 7 of 27 against 219 of 712 in the validation set, from scipy.stats.betabinom
+        assertEquals(3 / 27.0, dot(get("/api/cohorts/steady/dashboard?falseAlarms=2", 200), 0, 0).get("low").asDouble(), 1e-12);
+        assertEquals(15 / 27.0, dot(get("/api/cohorts/steady/dashboard?falseAlarms=2", 200), 0, 0).get("high").asDouble(), 1e-12);
+    }
+
+    private static List<List<Integer>> alarms(JsonNode body, String kind) {
+        List<List<Integer>> out = new ArrayList<>();
+        for (JsonNode chart : body.get("charts")) {
+            List<Integer> at = new ArrayList<>();
+            for (JsonNode d : chart.get("dots")) if (d.get(kind).asBoolean()) at.add(d.get("index").asInt());
+            out.add(at);
+        }
+        return out;
+    }
+
+    @ParameterizedTest
+    @CsvSource({"second-hospital,35,", "labs-missing,29,2026-08-04", "steady,0,2026-01-09"})
+    void everyPatientIsInTheRightGroup(String slug, int week, String asOf) {
+        long now = (asOf == null ? 9999 : java.time.temporal.ChronoUnit.DAYS.between(START, LocalDate.parse(asOf))) * 1440;
+        JsonNode stays = get("/api/cohorts/" + slug + "/dots/" + week + "/stays" + (asOf == null ? "" : "?asOf=" + asOf), 200);
+        Map<Integer, Row> expected = new HashMap<>();
+        for (Row r : rows.get(YEARS.get(slug))) if (r.minute / 10080 == week && r.minute < now) expected.put(r.id, r);
+        assertEquals(expected.size(), stays.size());
+        Set<String> groups = new HashSet<>();
+        for (JsonNode s : stays) {
+            Row r = expected.get(s.get("id").asInt());
+            Integer flag = r.firstFlag(now);
+            String group = !r.known(now) ? "open" : r.onset > 0 ? (flag != null ? "caught" : "missed") : flag != null ? "false_alarm" : "quiet";
+            groups.add(group);
+            assertEquals(group, s.get("group").asString());
+            assertEquals(flag != null, s.get("flagged").asBoolean());
+            assertEquals(flag, s.get("flaggedAtHour") == null ? null : s.get("flaggedAtHour").asInt());
+            assertEquals(r.known(now) && r.onset > 0 ? r.onset : null, s.get("onsetHour") == null ? null : s.get("onsetHour").asInt());
+            if (s.get("peak") != null) assertEquals(r.peak(now), s.get("peak").floatValue());
+        }
+        assertTrue(groups.size() >= 4 || week == 0, groups.toString());
     }
 
     @Test
@@ -166,6 +258,7 @@ class ApiTest {
         assertEquals(late.scores.lastKey(), whole.get("scores").get(late.scores.size() - 1).get("hour").asInt());
         then.get("scores").forEach(x -> assertTrue(x.get("hour").asInt() <= 48));
         get("/api/stays/" + late.id + "/scores?asOf=" + START, 404);
+        assertEquals(late.scores.size(), get("/api/stays/" + late.id + "/scores?asOf=%2B999999999-12-31", 200).get("scores").size());
     }
 
     @Test
@@ -180,10 +273,17 @@ class ApiTest {
 
     @Test
     void previewsAnAlert() {
-        JsonNode narrow = get("/api/alert-preview?rule=whole-set-band&deviations=2", 200), mine = get("/api/alert-preview?falseAlarms=2&recentWeeks=8", 200);
+        JsonNode narrow = get("/api/alert-preview?rule=standard-error-band&deviations=2", 200), mine = get("/api/alert-preview?falseAlarms=2&recentWeeks=8", 200);
         assertTrue(narrow.get("falseAlarms").asDouble() > 100);
         assertTrue(mine.get("falseAlarms").asDouble() < 2.5);
-        assertEquals(3, mine.get("changes").size());
+        // In Fahrenheit everybody is flagged, and only the alert rate can show that after nine days.
+        JsonNode heat = mine.get("changes").get(2);
+        assertEquals("fahrenheit", heat.get("change").asString());
+        assertEquals("alert_rate", heat.get("firstChart").asString());
+        assertEquals(9, heat.get("medianDays").asInt());
+        assertEquals("alert_rate", mine.get("changes").get(0).get("firstChart").asString());
+        assertTrue(get("/api/alert-preview?rule=period-band&deviations=1", 200).get("falseAlarms").asDouble()
+                > 10 * get("/api/alert-preview?rule=period-band&deviations=3", 200).get("falseAlarms").asDouble());
     }
 
     @ParameterizedTest
@@ -191,7 +291,8 @@ class ApiTest {
         "/api/cohorts/steady/dashboard?weeksPerDot=3", "/api/cohorts/steady/dashboard?asOf=2020-01-01", "/api/cohorts/steady/dashboard?asOf=soon",
         "/api/cohorts/steady/dashboard?rule=none", "/api/cohorts/steady/dashboard?falseAlarms=0", "/api/cohorts/steady/dashboard?falseAlarms=NaN",
         "/api/cohorts/steady/dashboard?rule=period-band&deviations=9", "/api/cohorts/steady/dashboard?recentWeeks=5", "/api/cohorts/steady/dots/52/stays",
-        "/api/cohorts/steady/dots/13/stays?weeksPerDot=4", "/api/cohorts/steady/dots/x/stays", "/api/alert-preview?patientsPerWeek=100000", "/api/stays/0/scores"})
+        "/api/cohorts/steady/dots/13/stays?weeksPerDot=4", "/api/cohorts/steady/dots/x/stays", "/api/alert-preview?patientsPerWeek=100000", "/api/stays/0/scores",
+        "/api/stays/5000/scores?asOf=-999999999-01-01"})
     void saysWhatIsWrongWithAQuestion(String path) {
         assertEquals(400, get(path, 400).get("status").asInt());
     }

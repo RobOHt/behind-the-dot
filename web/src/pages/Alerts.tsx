@@ -18,7 +18,7 @@ import { RulePicker } from "../components/RulePicker";
 import type { Settings } from "../settings";
 import { count, percent } from "../study";
 import { ink } from "../theme";
-import { metricWords, ruleWords } from "../words";
+import { metricWords, ruleWords, wait } from "../words";
 
 const changes: Record<AlertPreview["changes"][number]["change"], string> = {
   second_hospital: "Patients come from a new hospital",
@@ -49,12 +49,23 @@ export function Alerts({ settings, change }: { settings: Settings; change: (next
           </Box>
           <Button variant="contained" onClick={() => change({ page: "charts" })} sx={{ justifySelf: "start" }}>Use this rule on the charts</Button>
         </Paper>
-        <Paper sx={{ p: 2, display: "grid", gap: 2.5, opacity: isPlaceholderData ? 0.6 : 1 }} aria-busy={isPlaceholderData} aria-live="polite">
+        <Paper sx={{ p: 2, display: "grid", gap: 2.5 }} aria-busy={isPlaceholderData || !data} aria-live="polite">
           {error && <Alert severity="error">{error.message}</Alert>}
-          {!data && !error && <Skeleton variant="rounded" height={420} />}
-          {data && <Result data={data} settings={settings} />}
+          {!error && (!data || isPlaceholderData) && <Playing />}
+          {data && !error && !isPlaceholderData && <Result data={data} settings={settings} />}
         </Paper>
       </Box>
+    </Box>
+  );
+}
+
+/** Old numbers next to new settings would be wrong, so there are none until the new ones are in. */
+function Playing() {
+  return (
+    <Box>
+      <Typography variant="h2">Playing the years</Typography>
+      <Typography sx={{ mt: 1 }} color="text.secondary">This takes a moment, and some seconds more if the server was asleep.</Typography>
+      <Skeleton variant="rounded" height={380} sx={{ mt: 2 }} />
     </Box>
   );
 }
@@ -95,7 +106,7 @@ function Result({ data, settings }: { data: AlertPreview; settings: Settings }) 
               {data.changes.map((c) => (
                 <TableRow key={c.change}>
                   <TableCell component="th" scope="row">{changes[c.change]}</TableCell>
-                  <TableCell>{c.medianWeeks === undefined ? "mostly never" : `week ${c.medianWeeks}`}</TableCell>
+                  <TableCell>{c.medianDays === undefined ? "mostly never" : `after ${wait(c.medianDays)}`}</TableCell>
                   <TableCell>{percent(c.withinFourWeeks)}</TableCell>
                   <TableCell>{metricWords[c.firstChart].name}</TableCell>
                 </TableRow>
@@ -104,9 +115,9 @@ function Result({ data, settings }: { data: AlertPreview; settings: Settings }) 
           </Table>
         </TableContainer>
         <Typography sx={{ mt: 1, fontSize: 14 }} color="text.secondary">
-          The first alarm is the median over all years. A rule that raises an alarm every week also notices everything in the
-          first week, so read this table together with the number above it. Weeks count from the change, and each still has
-          to wait for its late outcomes.
+          The first alarm is the median over all years. It counts from the change until the alarm can be seen, with the days a
+          dot waits for late outcomes. A rule that raises an alarm every week also notices everything at once, so read this
+          table together with the number above it.
         </Typography>
       </Box>
     </>

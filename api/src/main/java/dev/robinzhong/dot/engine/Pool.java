@@ -19,8 +19,9 @@ public final class Pool {
      * @param onset hour in the ICU at which sepsis began, 0 if it did not
      * @param score highest score before the onset, one for each {@link Feed}
      * @param firstFlag hour of the first alert, 0 if there was none
+     * @param labelledFromStart the sepsis label was on when the recording began, so the onset is only the latest possible one
      */
-    public record Stay(int id, int hours, int onset, double[] score, int firstFlag) {
+    public record Stay(int id, int hours, int onset, double[] score, int firstFlag, boolean labelledFromStart) {
         public boolean septic() {
             return onset > 0;
         }
@@ -41,7 +42,7 @@ public final class Pool {
                 double[] score = {normal, orElse(c[6], normal), orElse(c[7], normal)};
                 var stay = new Stay(Integer.parseInt(c[2]), Integer.parseInt(c[3]),
                         c[4].isEmpty() ? 0 : Integer.parseInt(c[4]), score,
-                        c[8].isEmpty() ? 0 : Integer.parseInt(c[8]));
+                        c[8].isEmpty() ? 0 : Integer.parseInt(c[8]), c[9].equals("true"));
                 (c[0].equals("A") ? pool.firstHospital : pool.secondHospital).add(stay);
             }
         }

@@ -13,10 +13,11 @@ export function PatientGrid({ stays, groups }: { stays: Stay[]; groups: StayGrou
         const n = stays.filter((s) => s.group === group).length;
         if (!n) return null;
         const counts = groups.includes(group);
+        const flagged = group === "open" ? stays.filter((s) => s.group === "open" && s.flagged).length : 0;
         return (
           <Box component="li" key={group} sx={{ opacity: counts ? 1 : 0.55 }}>
             <Box sx={{ fontSize: 14, mb: 0.25 }}>
-              <b>{n}</b> {groupWords[group].name.toLowerCase()} <Box component="span" sx={{ color: "text.secondary" }}>({groupWords[group].about}{counts ? "" : ", not part of this dot"})</Box>
+              <b>{n}</b> {groupWords[group].name.toLowerCase()} <Box component="span" sx={{ color: "text.secondary" }}>({groupWords[group].about}{flagged ? `, ${flagged} flagged so far` : ""}{counts ? "" : ", not part of this dot"})</Box>
             </Box>
             <Box aria-hidden sx={{ display: "flex", flexWrap: "wrap", gap: "3px" }}>
               {Array.from({ length: n }, (_, i) => <GroupMark key={i} group={group} />)}

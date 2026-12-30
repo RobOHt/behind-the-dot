@@ -12,8 +12,11 @@ import java.util.List;
  */
 public record Baseline(Tally whole, List<Tally> periods, double septicSpread, double healthySpread) {
 
-    /** The standard deviation of the metric over the whole validation set. */
-    public double wholeSetDeviation(Metric metric) {
+    /**
+     * The standard error of the value on the whole validation set. It is also the standard deviation a bootstrap of
+     * the validation set reports, which is how it can end up as the width of a band.
+     */
+    public double standardError(Metric metric) {
         if (metric == Metric.AUC) return Math.sqrt(aucVariance(whole));
         double p = whole.value(metric);
         return Math.sqrt(p * (1 - p) / whole.size(metric));

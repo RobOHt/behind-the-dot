@@ -29,6 +29,32 @@ class ReplayTest {
         }
     }
 
+    /**
+     * Patients who are all alike, so that chance plays no part. One in five is flagged. Without labs everybody is, and
+     * the second hospital and the thermometer change nothing.
+     */
+    @Test
+    void aChangeIsNoticedOnTheDayItsFirstDotIsJudged() {
+        Pool same = new Pool();
+        for (int i = 0; i < 9000; i++) {
+            double usual = i % 5 == 0 ? 0.5 : 0.01;
+            var stay = new Pool.Stay(i, 30, 0, new double[] {usual, 0.5, usual}, 0, false);
+            same.firstHospital.add(stay);
+            same.secondHospital.add(stay);
+        }
+        for (int weeks : new int[] {1, 4}) {
+            var result = Replay.run(same, List.of(new Rule.PatientCount(0.001, 0)), 80, weeks, 20, 1).getFirst();
+            int rate = Metric.ALERT_RATE.ordinal();
+            assertEquals(0, result.falseAlarms()[Replay.ANY]);
+            assertEquals(1, result.quietYears());
+            assertEquals(weeks * 7 + 2, result.medianDays(Replay.Change.LABS_MISSING, rate), "the dot has to end and wait two days");
+            assertEquals(1, result.within(Replay.Change.LABS_MISSING, Replay.ANY, weeks * 7 + 2));
+            assertEquals(0, result.within(Replay.Change.LABS_MISSING, Replay.ANY, weeks * 7 + 1));
+            assertNull(result.medianDays(Replay.Change.SECOND_HOSPITAL, Replay.ANY));
+            assertNull(result.medianDays(Replay.Change.FAHRENHEIT, Replay.ANY));
+        }
+    }
+
     @Test
     void sameSeedSameAnswer() {
         List<Rule> rule = List.of(new Rule.PeriodBand(2));

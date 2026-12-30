@@ -35,10 +35,10 @@ class AlertsController implements AlertsApi {
                 .map(m -> new ChartAlarms(MonitoringController.name(m), result.falseAlarms()[m.ordinal()])).toList();
         var changes = Arrays.stream(Replay.Change.values()).map(c -> {
             // The chart that would have shown it first, going by how many replays noticed within a month.
-            Metric first = Arrays.stream(Metric.values()).max(Comparator.comparingDouble(m -> result.within(c, m.ordinal(), 4))).orElseThrow();
-            var noticed = new ChangeNoticed(ChangeNoticed.ChangeEnum.valueOf(c.name()), result.within(c, Replay.ANY, 4),
-                    result.within(c, Replay.ANY, 26), MonitoringController.name(first));
-            noticed.setMedianWeeks(result.medianWeeks(c, Replay.ANY));
+            Metric first = Arrays.stream(Metric.values()).max(Comparator.comparingDouble(m -> result.within(c, m.ordinal(), 28))).orElseThrow();
+            var noticed = new ChangeNoticed(ChangeNoticed.ChangeEnum.valueOf(c.name()), result.within(c, Replay.ANY, 28),
+                    result.within(c, Replay.ANY, 182), MonitoringController.name(first));
+            noticed.setMedianDays(result.medianDays(c, Replay.ANY));
             return noticed;
         }).toList();
         return ResponseEntity.ok(new AlertPreview(years, Replay.WEEKS / weeks * Metric.values().length, result.falseAlarms()[Replay.ANY],

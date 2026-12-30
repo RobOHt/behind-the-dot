@@ -1,7 +1,7 @@
 import raw from "../../data/study.json";
 import type { MetricName } from "./api/client";
 
-export type Noticed = { median: number | null; in1: number; in4: number; in13: number; in26: number };
+export type Noticed = { median: number | null; in28: number; in91: number; in182: number };
 type Scope = MetricName | "any";
 export type Run = {
   rule: string; perWeek: number; validationPerWeek: number; weeksPerDot: number;
@@ -10,12 +10,12 @@ export type Run = {
 };
 export type Delay = {
   days: number; unfinished: "count_as_healthy" | "leave_out"; open: number; septicOpen: number;
-  precision: number; recall: number; finalPrecision: number; finalRecall: number;
+  precision: number; recall: number; alertRate: number; finalPrecision: number; finalRecall: number; finalAlertRate: number;
 };
 export type Level = Record<MetricName | "patients" | "septic", number>;
 export const study = raw as unknown as {
   years: number; runs: Run[]; delay: Delay[];
-  levels: Record<"before" | "second_hospital" | "labs_missing" | "fahrenheit", Level>;
+  levels: Record<"before" | "second_hospital" | "labs_missing" | "fahrenheit" | "before_later_onset" | "second_hospital_later_onset", Level>;
 };
 
 export function run(rule: string, perWeek = 160, validationPerWeek = perWeek, weeksPerDot = 1): Run {

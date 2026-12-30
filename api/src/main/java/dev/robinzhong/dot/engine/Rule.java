@@ -3,8 +3,8 @@ package dev.robinzhong.dot.engine;
 /** How a chart decides that a dot is worth a person's time. */
 public sealed interface Rule {
 
-    /** The validation value plus or minus a number of standard deviations of the whole validation set. */
-    record WholeSetBand(double deviations) implements Rule {}
+    /** The validation value plus or minus a number of its own standard errors. */
+    record StandardErrorBand(double errors) implements Rule {}
 
     /** The same, with the standard deviation taken between validation periods as long as the chart's. */
     record PeriodBand(double deviations) implements Rule {}

@@ -8,15 +8,15 @@ import Typography from "@mui/material/Typography";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { scores, staysBehind, type Dot, type MetricName, type Stay } from "../api/client";
-import { describe, groupWords, metricWords, period, relevant, show } from "../words";
+import { describe, groupWords, metricWords, period, relevant } from "../words";
 import { GroupMark, PatientGrid } from "./PatientGrid";
 import { ScoreLine } from "./ScoreLine";
 
-type Props = { slug: string; asOf?: string; weeksPerDot: 1 | 2 | 4; open: { metric: MetricName; dot: Dot } | null; onClose: () => void };
+type Props = { slug: string; asOf?: string; weeksPerDot: 1 | 2 | 4; open: { metric: MetricName; dot: Dot } | undefined; onClose: () => void };
 
 export function DotDrawer({ open, onClose, ...rest }: Props) {
   return (
-    <Drawer anchor="right" open={open !== null} onClose={onClose} slotProps={{ paper: { sx: { width: { xs: "100%", sm: 480 }, border: 0 }, "aria-labelledby": "dot-title" } }}>
+    <Drawer anchor="right" open={open !== undefined} onClose={onClose} slotProps={{ paper: { sx: { width: { xs: "100%", sm: 480 }, border: 0 }, "aria-labelledby": "dot-title" } }}>
       {open && <Behind key={`${open.metric}-${open.dot.index}`} {...open} {...rest} onClose={onClose} />}
     </Drawer>
   );
@@ -39,7 +39,7 @@ function Behind({ metric, dot, slug, asOf, weeksPerDot, onClose }: Omit<Props, "
       </Box>
       {dot.hits !== undefined && dot.size > 0 && metric !== "alert_rate" && (
         <Typography sx={{ bgcolor: "background.default", borderRadius: 2, p: 1.5 }}>
-          One patient more or less moves this dot by {metric === "auc" ? `up to ${show(metric, 1 / dot.size)}` : `${Math.round(100 / dot.size)} points`}.
+          One patient more or less moves this dot by {Math.round(100 / dot.size)} points.
         </Typography>
       )}
       {error && <Alert severity="error">{error.message}</Alert>}
@@ -61,7 +61,7 @@ function Patient({ stay, asOf }: { stay: Stay; asOf?: string }) {
   const [open, setOpen] = useState(false);
   const { data, error } = useQuery({ ...scores(stay.id, asOf), enabled: open });
   const story = [
-    stay.flaggedAtHour ? `alert in hour ${stay.flaggedAtHour}` : `no alert, highest score ${stay.peak.toFixed(3)}`,
+    stay.flaggedAtHour ? `alert in hour ${stay.flaggedAtHour}` : `no alert, highest score ${stay.peak?.toFixed(3)}`,
     stay.onsetHour ? `sepsis in hour ${stay.onsetHour}` : `left after ${stay.hours} hours`,
   ].join(", ");
   return (

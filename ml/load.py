@@ -7,7 +7,9 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-RAW = Path(sys.argv[1])  # folder that holds training_setA and training_setB
+if len(sys.argv) != 3:
+    sys.exit("usage: load.py <folder with training_setA and training_setB> <folder for tables>")
+RAW = Path(sys.argv[1])
 OUT = Path(sys.argv[2])
 
 

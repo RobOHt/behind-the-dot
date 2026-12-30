@@ -13,7 +13,7 @@ final class Rules {
         return switch (kind) {
             case PATIENT_COUNT -> new Rule.PatientCount(falseAlarms, allowed("recentWeeks", recentWeeks, Set.of(0, 8)));
             case PERIOD_BAND -> new Rule.PeriodBand(allowed("deviations", deviations, Set.of(1.0, 2.0, 3.0)));
-            case WHOLE_SET_BAND -> new Rule.WholeSetBand(allowed("deviations", deviations, Set.of(1.0, 2.0, 3.0)));
+            case STANDARD_ERROR_BAND -> new Rule.StandardErrorBand(allowed("deviations", deviations, Set.of(1.0, 2.0, 3.0)));
         };
     }
 

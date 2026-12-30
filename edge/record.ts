@@ -4,13 +4,13 @@ import { question, recordedAt } from "./src/question.ts";
 
 const api = process.env.API ?? "http://localhost:8080";
 const out = new URL("../web/dist", import.meta.url).pathname;
-const rules = ["rule=patient-count&falseAlarms=2&recentWeeks=8", "rule=period-band&deviations=2", "rule=whole-set-band&deviations=2"];
+const rules = ["rule=patient-count&falseAlarms=2&recentWeeks=8", "rule=period-band&deviations=2", "rule=standard-error-band&deviations=2"];
 const years = ["steady", "second-hospital", "labs-missing", "fahrenheit"];
 
 const questions = [
   "/api/cohorts",
   ...years.flatMap((y) => rules.map((r) => `/api/cohorts/${y}/dashboard?weeksPerDot=1&${r}`)),
-  `/api/cohorts/steady/dashboard?weeksPerDot=1&${rules[0]}&asOf=2026-06-15`,
+  `/api/cohorts/steady/dashboard?weeksPerDot=1&${rules[0]}&asOf=2026-06-08`,
   ...rules.map((r) => `/api/alert-preview?weeksPerDot=1&patientsPerWeek=160&${r}`),
 ];
 

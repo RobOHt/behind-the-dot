@@ -20,7 +20,7 @@ export const relevant: Record<MetricName, StayGroup[]> = {
   precision: ["caught", "false_alarm"],
   recall: ["caught", "missed"],
   auc: ["caught", "missed", "false_alarm", "quiet"],
-  alert_rate: ["caught", "missed", "false_alarm", "quiet"],
+  alert_rate: ["caught", "missed", "false_alarm", "quiet", "open"],
 };
 
 const short = new Intl.DateTimeFormat("en-CA", { month: "short", day: "numeric", timeZone: "UTC" });
@@ -38,6 +38,9 @@ export function show(metric: MetricName, value: number | undefined): string {
 
 export const period = (dot: Pick<Dot, "from" | "to">) => `${shortDay(dot.from)} to ${shortDay(addDays(dot.to, -1))}`;
 
+/** Short waits in days, long ones in weeks. */
+export const wait = (days: number) => (days <= 21 ? `${days} days` : `${Math.round(days / 7)} weeks`);
+
 export const isAlarm = (dot: Dot) => dot.alarm || dot.trendAlarm;
 
 /** One sentence that says everything the dot shows. It is the tooltip and also what a screen reader hears. */
@@ -52,13 +55,16 @@ export function describe(metric: MetricName, dot: Dot): string {
     if (dot.trendAlarm) parts.push(`The last eight weeks together are at ${show(metric, dot.recent)}, outside their limits of ${show(metric, dot.recentLow)} to ${show(metric, dot.recentHigh)}.`);
     if (!isAlarm(dot)) parts.push(`Within ${show(metric, dot.low)} to ${show(metric, dot.high)}.`);
   } else {
-    parts.push(`${dot.open} of ${dot.patients} patients still open, so it is not judged yet.`);
+    parts.push(dot.state === "running" ? "The period is not over yet." : "Not judged yet.");
+    if (dot.open) parts.push(`The outcome of ${dot.open} of ${dot.patients} patients is still open.`);
   }
   return parts.join(" ");
 }
 
 export function ruleWords(s: RuleSettings): string {
   if (s.rule === "patient-count") return `limits from the patients behind each dot, set for ${s.falseAlarms} false alarm${s.falseAlarms === 1 ? "" : "s"} a year`;
-  const from = s.rule === "whole-set-band" ? "over the whole validation set" : "between validation weeks";
-  return `a fixed band of ${s.deviations} standard deviation${s.deviations === 1 ? "" : "s"} ${from}`;
+  const plural = s.deviations === 1 ? "" : "s";
+  if (s.rule === "standard-error-band") return `a fixed band of ${s.deviations} standard error${plural} of the validation value`;
+  const periods = s.weeksPerDot === 1 ? "weeks" : `periods of ${s.weeksPerDot} weeks`;
+  return `a fixed band of ${s.deviations} standard deviation${plural} between validation ${periods}`;
 }

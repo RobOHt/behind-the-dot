@@ -7,6 +7,7 @@ import static dev.robinzhong.dot.data.jooq.Tables.STAY;
 import static org.jooq.impl.DSL.*;
 
 import dev.robinzhong.dot.data.jooq.tables.records.CohortRecord;
+import dev.robinzhong.dot.engine.Metric;
 import dev.robinzhong.dot.engine.Tally;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -25,14 +26,29 @@ public class Stays {
      *
      * @param onsetHour null if there was no sepsis or nobody knew yet
      * @param known     whether the outcome was known
-     * @param peak      highest score so far, before the onset
+     * @param peak      highest score so far, before the onset, null if there was no score yet
      * @param flagHour  hour of the first alert, null if there was none
      */
-    public record Patient(int id, OffsetDateTime admittedAt, int hours, Integer onsetHour, boolean known, double peak,
+    public record Patient(int id, OffsetDateTime admittedAt, int hours, Integer onsetHour, boolean known, Double peak,
                           Integer flagHour) {}
 
-    /** @param open patients whose outcome was not known, who are not part of the tally */
-    public record Period(Tally tally, int open) {}
+    /**
+     * @param known    the patients whose outcome was known
+     * @param admitted everybody admitted so far
+     * @param flagged  how many of those had been flagged
+     */
+    public record Period(Tally known, int admitted, int flagged) {
+        public static final Period EMPTY = new Period(new Tally(0, 0, 0, 0, Double.NaN), 0, 0);
+
+        public int open() {
+            return admitted - known.patients();
+        }
+
+        /** The patients a metric is worked out from. The alert rate does not have to wait for an outcome. */
+        public Tally tally(Metric metric) {
+            return metric == Metric.ALERT_RATE ? new Tally(admitted, flagged, 0, 0, Double.NaN) : known;
+        }
+    }
 
     private static final Field<Integer> PERIOD = field(name("period"), Integer.class);
     private static final Field<Integer> ID = field(name("id"), Integer.class);
@@ -62,6 +78,11 @@ public class Stays {
         return db.selectFrom(COHORT).where(COHORT.ID.eq(id)).fetchSingle();
     }
 
+    public Optional<CohortRecord> cohortOf(int stay) {
+        return db.select(COHORT.asterisk()).from(COHORT).join(STAY).on(STAY.COHORT_ID.eq(COHORT.ID)).where(STAY.ID.eq(stay))
+                .fetchOptionalInto(COHORT);
+    }
+
     /** The dots of all four charts, by the number of the period. Periods without patients are missing. */
     public Map<Integer, Period> periods(CohortRecord cohort, int weeks, OffsetDateTime asOf) {
         var patients = name("patients").as(patients(cohort, weeks, asOf, trueCondition()));
@@ -81,14 +102,15 @@ public class Stays {
         var tallies = name("tallies").as(select(PERIOD, count().as("patients"), count().filterWhere(flagged).as("flagged"),
                 septic.as("septic"), count().filterWhere(flagged.and(ONSET.isNotNull())).as("caught"), auc.as("auc"))
                 .from(ranked).groupBy(PERIOD));
-        var open = name("open_stays").as(select(PERIOD, count().filterWhere(not(KNOWN)).as("open")).from(patients).groupBy(PERIOD));
-        return db.with(patients).with(ranked).with(tallies).with(open)
-                .select().from(open).leftJoin(tallies).using(PERIOD)
+        var everybody = name("everybody").as(select(PERIOD, count().as("admitted"), count().filterWhere(flagged).as("flagged_so_far"))
+                .from(patients).groupBy(PERIOD));
+        return db.with(patients).with(ranked).with(tallies).with(everybody)
+                .select().from(everybody).leftJoin(tallies).using(PERIOD)
                 .fetchMap(r -> r.get(PERIOD), r -> {
                     int n = orZero(r.get("patients", Integer.class));
                     Double a = r.get("auc", Double.class);
                     return new Period(new Tally(n, orZero(r.get("flagged", Integer.class)), orZero(r.get("septic", Integer.class)),
-                            orZero(r.get("caught", Integer.class)), a == null ? Double.NaN : a), r.get("open", Integer.class));
+                            orZero(r.get("caught", Integer.class)), a == null ? Double.NaN : a), r.get("admitted", Integer.class), r.get("flagged_so_far", Integer.class));
                 });
     }
 
@@ -108,16 +130,15 @@ public class Stays {
     public record Score(int hour, float score) {}
 
     /** Scores of one patient, or nothing if there was no such patient yet. Some recordings start after hour 1. */
-    public Optional<Map.Entry<Patient, List<Score>>> scores(int id, OffsetDateTime asOf) {
-        var cohort = db.select(COHORT.asterisk()).from(COHORT).join(STAY).on(STAY.COHORT_ID.eq(COHORT.ID))
-                .where(STAY.ID.eq(id)).fetchOptionalInto(COHORT);
-        return cohort.flatMap(c -> db.selectFrom(patients(c, 1, asOf, STAY.ID.eq(id)).asTable("p")).fetchOptional(Stays::patient))
+    public Optional<Map.Entry<Patient, List<Score>>> scores(CohortRecord cohort, int id, OffsetDateTime asOf) {
+        return db.selectFrom(patients(cohort, 1, asOf, STAY.ID.eq(id)).asTable("p")).fetchOptional(Stays::patient)
+                .filter(p -> p.hours() > 0)
                 .map(p -> Map.entry(p, db.select(PREDICTION.HOUR, PREDICTION.SCORE).from(PREDICTION).where(PREDICTION.STAY_ID.eq(id))
                         .and(PREDICTION.HOUR.le((short) p.hours())).orderBy(PREDICTION.HOUR).fetch(r -> new Score(r.value1(), r.value2()))));
     }
 
     /**
-     * One row per patient admitted before {@code asOf} who has at least one score by then. Only scores before the
+     * One row per patient admitted before {@code asOf}, also if the model has not scored them by then. Only scores before the
      * onset count, because from then on nobody needs the alert.
      */
     private SelectLimitStep<?> patients(CohortRecord cohort, int weeks, OffsetDateTime asOf, Condition which) {
@@ -127,12 +148,13 @@ public class Stays {
         Field<Integer> period = floor(extractEpoch(STAY.ADMITTED_AT).minus(epoch(cohort.getStartsAt()))
                 .div(weeks * 7 * 86400)).cast(Integer.class);
         return select(STAY.ID.as(ID), STAY.ADMITTED_AT.as(ADMITTED), period.as(PERIOD), onset.cast(Integer.class).as(ONSET),
-                field(known).as(KNOWN), max(PREDICTION.HOUR).cast(Integer.class).as(HOURS),
+                field(known).as(KNOWN), coalesce(max(PREDICTION.HOUR), (short) 0).cast(Integer.class).as(HOURS),
                 max(PREDICTION.SCORE).filterWhere(counts).cast(Double.class).as(PEAK),
                 min(PREDICTION.HOUR).filterWhere(counts.and(PREDICTION.SCORE.ge(cohort.getThreshold()))).cast(Integer.class).as(FLAG))
-                .from(STAY).join(OUTCOME).on(OUTCOME.STAY_ID.eq(STAY.ID)).join(PREDICTION).on(PREDICTION.STAY_ID.eq(STAY.ID))
+                .from(STAY).join(OUTCOME).on(OUTCOME.STAY_ID.eq(STAY.ID))
+                .leftJoin(PREDICTION).on(PREDICTION.STAY_ID.eq(STAY.ID)).and(STAY.ADMITTED_AT.plus(PREDICTION.HOUR.cast(Integer.class)
+                        .times(field("interval '1 hour'", org.jooq.types.DayToSecond.class))).le(asOf))
                 .where(STAY.COHORT_ID.eq(cohort.getId())).and(which).and(STAY.ADMITTED_AT.lt(asOf))
-                .and(STAY.ADMITTED_AT.plus(PREDICTION.HOUR.cast(Integer.class).times(field("interval '1 hour'", org.jooq.types.DayToSecond.class))).le(asOf))
                 .groupBy(STAY.ID, STAY.ADMITTED_AT, OUTCOME.ONSET_HOUR, OUTCOME.KNOWN_AT);
     }
 
