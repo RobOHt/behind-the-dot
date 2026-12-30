@@ -9,6 +9,9 @@ for _ in $(seq 300); do
     kill -0 $! || exit 1
     sleep 0.1
 done
+# The schema and the data are in the image. Liquibase would only look up the name of the machine, which takes 40
+# seconds to fail where there is no DNS.
+export SPRING_LIQUIBASE_ENABLED=false
 java -XX:SharedArchiveFile=/app/classes.jsa -XX:+UseSerialGC -Xmx512m -jar app.jar &
 trap 'kill $(jobs -p)' TERM INT
 wait -n
